@@ -5,11 +5,14 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
+from copy import deepcopy
+import json
 import os
 from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
@@ -77,6 +80,28 @@ activities = {
     }
 }
 
+ACTIVITIES_FILE = Path(__file__).with_name("activities.json")
+
+
+def _load_activities(default_activities):
+    if not ACTIVITIES_FILE.exists():
+        return default_activities
+
+    with ACTIVITIES_FILE.open(encoding="utf-8") as file:
+        return json.load(file)
+
+
+def _save_activities(activity_data):
+    temporary_file = ACTIVITIES_FILE.with_suffix(".tmp")
+    temporary_file.write_text(
+        json.dumps(activity_data, indent=2),
+        encoding="utf-8",
+    )
+    temporary_file.replace(ACTIVITIES_FILE)
+
+
+activities = _load_activities(activities)
+
 
 @app.get("/")
 def root():
@@ -103,7 +128,10 @@ def signup_for_activity(activity_name: str, email: str):
         raise HTTPException(status_code=400, detail="Student already signed up for this activity")
 
 
-    # Add student
+    # Persist the update before changing in-memory state.
+    updated_activities = deepcopy(activities)
+    updated_activities[activity_name]["participants"].append(email)
+    _save_activities(updated_activities)
     activity["participants"].append(email)
     return {"message": f"Signed up {email} for {activity_name}"}
 
@@ -121,5 +149,8 @@ def unregister_from_activity(activity_name: str, email: str):
             detail="Student is not signed up for this activity",
         )
 
+    updated_activities = deepcopy(activities)
+    updated_activities[activity_name]["participants"].remove(email)
+    _save_activities(updated_activities)
     activity["participants"].remove(email)
     return {"message": f"Unregistered {email} from {activity_name}"}
